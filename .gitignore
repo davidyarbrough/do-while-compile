@@ -1,0 +1,77 @@
+# Python bytecode files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Distribution / packaging
+dist/
+build/
+*.egg-info/
+eggs/
+*.egg
+
+# Virtual environments
+venv/
+env/
+ENV/
+.env
+.venv
+env.bak/
+venv.bak/
+
+# Testing
+.coverage
+htmlcov/
+.coverage.*
+.pytest_cache/
+.tox/
+nosetests.xml
+coverage.xml
+*.cover
+.hypothesis/
+
+# IDE - PyCharm
+.idea/
+*.iml
+*.iws
+*.ipr
+.idea_modules/
+out/
+
+# IDE - VS Code
+.vscode/
+*.code-workspace
+.history/
+
+# IDE - Eclipse
+.project
+.pydevproject
+.settings/
+
+# System-specific
+.DS_Store
+Thumbs.db
+*.swp
+*~
+._*
+
+# Local configuration
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Log files
+*.log
+logs/
+log/
+
+# Game-specific 
+# Add any game-specific ignored files here
+
+# Client/server runtime files
+*.pid
+*.socket
+
+# Downloaded games cache
+client-nix/games-cache/
