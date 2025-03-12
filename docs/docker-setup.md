@@ -23,18 +23,37 @@ We've provided separate scripts to run the server and clients independently.
 ### Server Management
 
 ```bash
-# Build and start the server
+# Build and start the server with interactive dashboard
 ./run-server.sh --build
 
-# Start the server without rebuilding
+# Start the server in interactive mode (default)
 ./run-server.sh
 
-# View server logs
+# Start the server in detached mode (background)
+./run-server.sh --detached
+
+# Clean up orphaned containers when starting the server
+./run-server.sh --remove-orphans
+
+# View server logs (only needed in detached mode)
 docker logs -f dwc-server
 
 # Stop the server
 docker compose down
 ```
+
+#### Server Dashboard
+
+By default, the server now starts in interactive mode with a dashboard that displays:
+
+- Connected clients with automatically assigned guest names
+- Server status and address information
+- List of available games
+- Real-time client activity
+
+In the dashboard:
+- Press `q` to quit the server
+- Press `r` to refresh the display
 
 ### Client Management
 

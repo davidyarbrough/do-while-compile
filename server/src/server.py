@@ -289,7 +289,7 @@ class GameServer:
     and creates handler threads for each client.
     """
     
-    def __init__(self, host='0.0.0.0', port=7654, games_dir=None):
+    def __init__(self, host='0.0.0.0', port=7654, games_dir=None, interactive=False):
         """
         Initialize the game server.
         
@@ -299,6 +299,8 @@ class GameServer:
             port (int, optional): The port to listen on. Default is 7654.
             games_dir (str, optional): The directory containing game files.
                 If None, uses the default games directory.
+            interactive (bool, optional): Whether to run in interactive mode with
+                dashboard display. Default is False.
         """
         self.host = host
         self.port = port
@@ -307,6 +309,10 @@ class GameServer:
         self.clients = []
         self.game_manager = GameManager(games_dir)
         self.main_thread = None
+        self.interactive = interactive
+        self.guest_names = {}  # Maps client address to guest name
+        self.next_guest_id = 1
+        self.dashboard_thread = None
     
     def start(self):
         """
@@ -334,6 +340,10 @@ class GameServer:
             print("Scanning for games...")
             self.game_manager.discover_games()
             
+            # Start the dashboard thread if in interactive mode
+            if self.interactive:
+                self._start_dashboard()
+            
             # Accept connections in the main thread
             while self.running:
                 try:
@@ -343,6 +353,17 @@ class GameServer:
                     # Create a handler for the client
                     handler = ClientHandler(client_socket, client_address, self)
                     self.clients.append(handler)
+                    
+                    # Assign a guest name to the client
+                    client_key = client_address[0] + ':' + str(client_address[1])
+                    self.guest_names[client_key] = f"guest{self.next_guest_id}"
+                    self.next_guest_id += 1
+                    
+                    # If in interactive mode, log the connection
+                    if self.interactive:
+                        guest_name = self.guest_names[client_key]
+                        print(f"\n\033[1;32m[+] Client connected: {guest_name} ({client_address[0]}:{client_address[1]})\033[0m")
+                        self._display_client_list()
                     
                     # Start the handler thread
                     handler.start()
@@ -374,6 +395,93 @@ class GameServer:
             self.socket = None
         
         print("Server stopped.")
+    
+    def _start_dashboard(self):
+        """
+        Start the dashboard thread that periodically displays connected clients.
+        """
+        self.dashboard_thread = threading.Thread(target=self._dashboard_loop)
+        self.dashboard_thread.daemon = True
+        self.dashboard_thread.start()
+        
+        # Display initial dashboard
+        print("\n\033[1;36m=== doWhileCompile Interactive Server ===\033[0m")
+        print("\033[1;33mPress Ctrl+C to quit\033[0m")
+        print(f"\033[1;37mServer listening on {self.host}:{self.port}\033[0m")
+        print("\033[1;37mAvailable games:\033[0m")
+        for name, game_info in self.game_manager.games.items():
+            print(f"  \033[1;37m• {game_info['name']} ({', '.join(game_info['tags'])})\033[0m")
+        print("\n\033[1;35m=== Connected Clients ===\033[0m")
+        self._display_client_list()
+    
+    def _dashboard_loop(self):
+        """
+        Periodically update the client list display and clean up disconnected clients.
+        """
+        refresh_interval = 10  # seconds
+        while self.running:
+            # Clean up disconnected clients
+            self._clean_disconnected_clients()
+            
+            # Sleep for a while
+            time.sleep(refresh_interval)
+            
+            # Refresh the client list display if there are changes
+            if self.clients:
+                self._display_client_list()
+    
+    def _clean_disconnected_clients(self):
+        """
+        Remove disconnected clients from the list.
+        """
+        disconnected = []
+        for client in self.clients:
+            if not client.running:
+                disconnected.append(client)
+                # Log the disconnection
+                if self.interactive:
+                    client_key = client.address[0] + ':' + str(client.address[1])
+                    guest_name = self.guest_names.get(client_key, "Unknown")
+                    print(f"\n\033[1;31m[-] Client disconnected: {guest_name} ({client.address[0]}:{client.address[1]})\033[0m")
+        
+        # Remove disconnected clients
+        for client in disconnected:
+            self.clients.remove(client)
+    
+    def _display_client_list(self):
+        """
+        Display a list of connected clients with their guest names and status.
+        """
+        if not self.interactive:
+            return
+        
+        print("\n\033[1;35m=== Connected Clients ===\033[0m")
+        
+        if not self.clients:
+            print("  \033[1;37mNo clients connected\033[0m")
+            return
+        
+        # Sort clients by guest name
+        sorted_clients = []
+        for client in self.clients:
+            if client.running:
+                client_key = client.address[0] + ':' + str(client.address[1])
+                guest_name = self.guest_names.get(client_key, f"guest{len(sorted_clients)+1}")
+                
+                # Update guest name if not already assigned
+                if client_key not in self.guest_names:
+                    self.guest_names[client_key] = guest_name
+                
+                game_info = f" - Playing: {client.current_game_name}" if client.current_game_name else ""
+                sorted_clients.append((guest_name, client, game_info))
+        
+        # Sort by guest name
+        sorted_clients.sort(key=lambda x: x[0])
+        
+        # Display the clients
+        for guest_name, client, game_info in sorted_clients:
+            status = "ACTIVE"
+            print(f"  \033[1;32m{guest_name}\033[0m ({client.address[0]}:{client.address[1]}){game_info} - {status}")
     
     def start_in_thread(self):
         """
@@ -408,10 +516,13 @@ def main():
                         help='Port to listen on')
     parser.add_argument('--games-dir', type=str, default=None,
                         help='Directory containing game files')
+    parser.add_argument('--interactive', action='store_true',
+                        help='Run in interactive mode with client dashboard')
     args = parser.parse_args()
     
     # Create and start the server
-    server = GameServer(host=args.host, port=args.port, games_dir=args.games_dir)
+    server = GameServer(host=args.host, port=args.port, games_dir=args.games_dir,
+                       interactive=args.interactive)
     
     # Handle signals for graceful shutdown
     def signal_handler(sig, frame):

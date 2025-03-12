@@ -1,5 +1,3 @@
-version: '3'
-
 services:
   # Game server service
   server:
@@ -11,6 +9,7 @@ services:
       - "7654:7654"
     volumes:
       - ./games:/app/games
+      - ./server/src:/app/server/src
     networks:
       - game-net
     container_name: dwc-server
@@ -32,4 +31,5 @@ services:
 
 networks:
   game-net:
-    driver: bridge
+    external: true
+    name: do-while-compile_game-net

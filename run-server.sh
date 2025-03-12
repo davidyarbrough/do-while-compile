@@ -10,27 +10,109 @@ NC='\033[0m' # No Color
 
 echo -e "${GREEN}doWhileCompile Server Launcher${NC}"
 
-# Build the server image if needed or requested
-if [ "$1" == "--build" ] || [ "$1" == "-b" ] || ! docker image inspect "do-while-compile-server:latest" &>/dev/null; then
-  echo -e "${YELLOW}Building server image...${NC}"
-  docker compose build server
-  echo -e "${GREEN}Build completed!${NC}"
-  
-  if [ "$1" == "--build" ] || [ "$1" == "-b" ]; then
-    shift
+# Parse command line arguments
+BUILD=false
+DETACHED=false
+REMOVE_ORPHANS=false
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --build|-b)
+      BUILD=true
+      shift
+      ;;
+    --detached|-d)
+      DETACHED=true
+      shift
+      ;;
+    --remove-orphans)
+      REMOVE_ORPHANS=true
+      shift
+      ;;
+    *)
+      echo -e "${RED}Unknown option: $1${NC}"
+      echo -e "Usage: $0 [--build] [--remove-orphans] [--detached]"
+      exit 1
+      ;;
+  esac
+done
+
+# Stop any existing server instances
+echo -e "${YELLOW}Stopping any existing server instances...${NC}"
+
+# Find and remove any containers named dwc-server
+if docker ps -a | grep -q dwc-server; then
+  echo -e "${YELLOW}Found existing server container, forcibly removing...${NC}"
+  docker rm -f dwc-server 2>/dev/null || true
+fi
+
+# Find and kill any containers running the server image
+SERVER_CONTAINERS=$(docker ps -q --filter ancestor=do-while-compile-server:latest 2>/dev/null)
+if [ -n "$SERVER_CONTAINERS" ]; then
+  echo -e "${YELLOW}Found additional server containers, forcibly removing...${NC}"
+  docker rm -f $SERVER_CONTAINERS 2>/dev/null || true
+fi
+
+# Clean up orphaned client containers if requested
+if $REMOVE_ORPHANS; then
+  echo -e "${YELLOW}Cleaning up orphaned client containers...${NC}"
+  ORPHANED_CLIENTS=$(docker ps -a --format "{{.Names}}" | grep dwc-client 2>/dev/null)
+  if [ -n "$ORPHANED_CLIENTS" ]; then
+    docker rm -f $ORPHANED_CLIENTS 2>/dev/null || true
+    echo -e "${GREEN}Removed orphaned client containers.${NC}"
   fi
 fi
 
-# Stop any existing server
-echo -e "${YELLOW}Stopping any existing server...${NC}"
-docker compose down server 2>/dev/null || true
+# Wait a moment to ensure all containers are fully stopped
+sleep 1
 
-# Start the server
-echo -e "${YELLOW}Starting server in detached mode...${NC}"
-docker compose up -d server
+# Build the server image if needed or requested
+if $BUILD || ! docker image inspect "do-while-compile-server:latest" &>/dev/null; then
+  echo -e "${YELLOW}Building server image...${NC}"
+  docker build -t do-while-compile-server:latest -f Dockerfile.server .
+  echo -e "${GREEN}Build completed!${NC}"
+fi
 
-echo -e "${GREEN}Server started at localhost:7654${NC}"
-echo -e "\nTo view server logs, run:"
-echo -e "${YELLOW}   docker logs -f dwc-server${NC}"
-echo -e "\nTo stop the server, run:"
-echo -e "${YELLOW}   docker compose down${NC}"
+# Manage Docker network
+echo -e "${YELLOW}Setting up Docker network...${NC}"
+NETWORK_NAME="do-while-compile_game-net"
+
+# Remove network if it exists to avoid conflicts
+docker network rm $NETWORK_NAME 2>/dev/null || true
+
+# Create a fresh network
+docker network create $NETWORK_NAME
+echo -e "${GREEN}Network created successfully.${NC}"
+
+# Check if we should run in detached mode
+if $DETACHED; then
+  echo -e "${YELLOW}Starting server in detached mode...${NC}"
+  docker run -d --rm \
+    --name dwc-server \
+    --network $NETWORK_NAME \
+    -p 7654:7654 \
+    -v "$(pwd)/games:/app/games" \
+    -v "$(pwd)/server/src:/app/server/src" \
+    do-while-compile-server:latest
+  
+  echo -e "${GREEN}Server started at localhost:7654${NC}"
+  echo -e "\nTo view server logs, run:"
+  echo -e "${YELLOW}   docker logs -f dwc-server${NC}"
+  echo -e "\nTo stop the server, run:"
+  echo -e "${YELLOW}   docker stop dwc-server${NC}"
+  exit 0
+fi
+
+# Start the server in interactive mode with dashboard
+echo -e "${YELLOW}Starting server in interactive mode with dashboard...${NC}"
+echo -e "${YELLOW}Press Ctrl+C to quit server${NC}"
+
+# Run the server directly with Docker
+docker run --rm -it \
+  --name dwc-server \
+  --network $NETWORK_NAME \
+  -p 7654:7654 \
+  -v "$(pwd)/games:/app/games" \
+  -v "$(pwd)/server/src:/app/server/src" \
+  do-while-compile-server:latest \
+  python -m server.src.server --interactive
