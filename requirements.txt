@@ -1,0 +1,2 @@
+# Core dependencies
+# These are minimal dependencies since the code primarily uses standard library

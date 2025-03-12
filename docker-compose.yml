@@ -1,0 +1,35 @@
+version: '3'
+
+services:
+  # Game server service
+  server:
+    build:
+      context: .
+      dockerfile: Dockerfile.server
+    image: do-while-compile-server:latest  # Explicitly name image for easier reference
+    ports:
+      - "7654:7654"
+    volumes:
+      - ./games:/app/games
+    networks:
+      - game-net
+    container_name: dwc-server
+
+  # Client template - used as a base for interactive clients
+  client:
+    build:
+      context: .
+      dockerfile: Dockerfile.client
+    image: do-while-compile-client:latest  # Explicitly name image for easier reference
+    networks:
+      - game-net
+    tty: true  # Allocate a pseudo-tty for interactive use
+    stdin_open: true  # Keep stdin open
+    # The actual client instances will be created by the run-client.sh script
+    # This is just a template - it won't be started directly
+    profiles:
+      - client-template
+
+networks:
+  game-net:
+    driver: bridge

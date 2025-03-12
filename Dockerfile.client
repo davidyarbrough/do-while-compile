@@ -1,0 +1,19 @@
+FROM python:3.9-slim
+
+WORKDIR /app
+
+# Copy the entire project
+COPY . /app/
+
+# Install any dependencies needed for the client
+RUN pip install --no-cache-dir -r requirements.txt || echo "No requirements.txt found"
+
+# Set Python to run in unbuffered mode
+ENV PYTHONUNBUFFERED=1
+
+# Make sure we can see the server container
+ENV SERVER_HOST=server
+
+# Run the client when the container starts
+# Note: This will be overridden in docker compose with custom commands per client instance
+CMD ["python", "-m", "client.src.client"]
