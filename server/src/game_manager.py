@@ -43,7 +43,7 @@ class GameManager:
         """
         Scan the games directory for game modules and load them.
         
-        This method looks for Python files in the games directory and loads any
+        This method looks for game packages in the games directory and loads any
         classes that implement the GameInterface.
         """
         # Clear existing games
@@ -55,7 +55,45 @@ class GameManager:
             print(f"Games directory '{self.games_dir}' does not exist.")
             return
         
-        # Get Python files in the games directory, excluding __init__.py and test files
+        # First try to import games from our packages module
+        try:
+            print("Attempting to load games from packages...")
+            import games
+            if hasattr(games, 'available_games') and games.available_games:
+                for game_name, game_class in games.available_games.items():
+                    try:
+                        # Create an instance to get its properties
+                        instance = game_class()
+                        
+                        # Store the game info and class
+                        self.games[game_name] = {
+                            'name': game_name,
+                            'description': instance.description,
+                            'tags': instance.tags,
+                            'file': game_class.__module__,
+                            'class': game_class.__name__
+                        }
+                        self.game_classes[game_name] = game_class
+                        print(f"Loaded game from package: {game_name}")
+                    except Exception as e:
+                        print(f"Error loading game {game_name} from package: {e}")
+                        continue
+                
+                print(f"Loaded {len(self.games)} games from packages.")
+                return
+            else:
+                print("No games found in packages, falling back to directory scan.")
+        except (ImportError, AttributeError) as e:
+            print(f"Error importing games package: {e}")
+            print("Falling back to directory scan.")
+        
+        # Get subdirectories in the games directory, excluding __pycache__
+        game_dirs = [d for d in os.listdir(self.games_dir) 
+                    if os.path.isdir(os.path.join(self.games_dir, d)) 
+                    and d != '__pycache__' 
+                    and not d.startswith('.')]
+        
+        # Also check for Python files directly in the games directory
         game_files = [f for f in os.listdir(self.games_dir) 
                      if f.endswith('.py') 
                      and not f.startswith('__') 
@@ -63,7 +101,55 @@ class GameManager:
         
         loaded_count = 0
         
-        # Load each game file
+        # Try to import from each game package directory
+        for game_dir in game_dirs:
+            try:
+                # Try to import the game as a package
+                package_name = f"games.{game_dir}"
+                try:
+                    game_package = importlib.import_module(package_name)
+                except ImportError as e:
+                    print(f"Could not import package '{package_name}': {e}")
+                    continue
+                
+                # Find game classes exported by the package
+                found_game_class = False
+                for attr_name in dir(game_package):
+                    try:
+                        attr = getattr(game_package, attr_name)
+                        
+                        if (inspect.isclass(attr) and 
+                            issubclass(attr, GameInterface) and 
+                            attr is not GameInterface):
+                            
+                            # Create an instance of the game
+                            instance = attr()
+                            
+                            # Store the game info and class
+                            game_name = instance.name
+                            self.games[game_name] = {
+                                'name': game_name,
+                                'description': instance.description,
+                                'tags': instance.tags,
+                                'file': game_package.__name__,
+                                'class': attr_name
+                            }
+                            self.game_classes[game_name] = attr
+                            found_game_class = True
+                            loaded_count += 1
+                            print(f"Loaded game from package '{game_dir}': {game_name}")
+                    except Exception as e:
+                        print(f"Error checking class '{attr_name}' in package '{game_dir}': {e}")
+                        continue
+                
+                if not found_game_class:
+                    print(f"No valid game classes found in package '{game_dir}'")
+            
+            except Exception as e:
+                print(f"Error loading game package '{game_dir}': {e}")
+                continue
+        
+        # Also load any Python files directly in the games directory
         for game_file in game_files:
             try:
                 # Get the module name (filename without .py)

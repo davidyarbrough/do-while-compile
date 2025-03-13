@@ -8,11 +8,13 @@ services:
     ports:
       - "7654:7654"
     volumes:
-      - ./games:/app/games
-      - ./server/src:/app/server/src
+      - ./games:/app/games  # Mount games directory for live development
+      - ./server/src:/app/server/src  # Mount server source for live development
     networks:
       - game-net
     container_name: dwc-server
+    environment:
+      - PYTHONPATH=/app  # Ensure Python can find all packages
 
   # Client template - used as a base for interactive clients
   client:

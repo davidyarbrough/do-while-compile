@@ -77,12 +77,14 @@ fi
 echo -e "${YELLOW}Setting up Docker network...${NC}"
 NETWORK_NAME="do-while-compile_game-net"
 
-# Remove network if it exists to avoid conflicts
-docker network rm $NETWORK_NAME 2>/dev/null || true
-
-# Create a fresh network
-docker network create $NETWORK_NAME
-echo -e "${GREEN}Network created successfully.${NC}"
+# Check if network exists
+if docker network inspect $NETWORK_NAME &>/dev/null; then
+  echo -e "${GREEN}Using existing network: $NETWORK_NAME${NC}"
+else
+  # Create the network if it doesn't exist
+  docker network create $NETWORK_NAME
+  echo -e "${GREEN}Network created successfully.${NC}"
+fi
 
 # Check if we should run in detached mode
 if $DETACHED; then

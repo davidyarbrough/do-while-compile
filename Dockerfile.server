@@ -8,6 +8,17 @@ COPY . /app/
 # Install any dependencies needed for the server
 RUN pip install --no-cache-dir -r requirements.txt || echo "No requirements.txt found"
 
+# Install each game as a package
+RUN find /app/games -maxdepth 1 -mindepth 1 -type d -not -name "__pycache__" | while read game_dir; do \
+    if [ -f "$game_dir/setup.py" ]; then \
+        echo "Installing game: $(basename $game_dir)" && \
+        pip install --no-cache-dir -e "$game_dir" || echo "Failed to install $(basename $game_dir)"; \
+    fi \
+done
+
+# Make sure the game interface is in the Python path
+RUN pip install -e /app
+
 # Expose the server port (default is 7654 according to the server code)
 EXPOSE 7654
 
