@@ -1,0 +1,484 @@
+{
+  "sessions": {
+    "1": {
+      "id": "1",
+      "status": "CLOSED",
+      "created_at": 1741830918.3884923,
+      "updated_at": 1741830940.492506,
+      "players": [
+        "a3273e8e",
+        "02a46d8c"
+      ],
+      "game_state": {
+        "board": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "player_turn": 1,
+        "status": "waiting",
+        "winner": null,
+        "pending_moves": {}
+      }
+    },
+    "2": {
+      "id": "2",
+      "status": "CLOSED",
+      "created_at": 1741832271.499746,
+      "updated_at": 1741832312.7559597,
+      "players": [
+        "0f4f09a9",
+        "2b23daec"
+      ],
+      "game_state": {
+        "board": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "player_turn": 1,
+        "status": "waiting",
+        "winner": null,
+        "pending_moves": {
+          "2": "05"
+        }
+      }
+    },
+    "3": {
+      "id": "3",
+      "status": "CLOSED",
+      "created_at": 1741832533.0920322,
+      "updated_at": 1741832569.4122143,
+      "players": [
+        "5cd7c203",
+        "4c0d0542"
+      ],
+      "game_state": {
+        "board": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "player_turn": 1,
+        "status": "waiting",
+        "winner": null,
+        "pending_moves": {
+          "2": "15"
+        }
+      }
+    },
+    "4": {
+      "id": "4",
+      "status": "CLOSED",
+      "created_at": 1741833147.5953715,
+      "updated_at": 1741833178.0914078,
+      "players": [
+        "9a0d21f2",
+        "ffc1f37d"
+      ],
+      "game_state": {
+        "board": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "player_turn": 1,
+        "status": "waiting",
+        "winner": null,
+        "pending_moves": {
+          "1": "05",
+          "2": "15"
+        },
+        "current_round": {
+          "1": null,
+          "2": "15"
+        },
+        "last_result": null
+      }
+    },
+    "5": {
+      "id": "5",
+      "status": "OPEN",
+      "created_at": 1741833249.4109006,
+      "updated_at": 1741833249.4109023,
+      "players": [
+        "5f1c3ac1"
+      ],
+      "game_state": {
+        "board": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "player_turn": 1,
+        "status": "waiting",
+        "winner": null,
+        "pending_moves": {},
+        "current_round": {
+          "1": null,
+          "2": null
+        },
+        "last_result": null
+      }
+    },
+    "6": {
+      "id": "6",
+      "status": "OPEN",
+      "created_at": 1741833266.730719,
+      "updated_at": 1741833312.8826253,
+      "players": [
+        "5f1c3ac1"
+      ],
+      "game_state": {
+        "board": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "player_turn": 1,
+        "status": "waiting",
+        "winner": null,
+        "pending_moves": {
+          "1": "05"
+        },
+        "current_round": {
+          "1": "05",
+          "2": null
+        },
+        "last_result": null
+      }
+    },
+    "7": {
+      "id": "7",
+      "status": "CLOSED",
+      "created_at": 1741833551.7295966,
+      "updated_at": 1741833593.4656315,
+      "players": [
+        "98465928",
+        "8f93e893"
+      ],
+      "game_state": {
+        "board": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "player_turn": 1,
+        "status": "waiting",
+        "winner": null,
+        "pending_moves": {
+          "2": "15"
+        },
+        "current_round": {
+          "1": null,
+          "2": "15"
+        },
+        "last_result": null
+      }
+    },
+    "8": {
+      "id": "8",
+      "status": "OPEN",
+      "created_at": 1741833876.3606825,
+      "updated_at": 1741833904.464749,
+      "players": [
+        "a5606ce6"
+      ],
+      "game_state": {
+        "board": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "player_turn": 1,
+        "status": "waiting",
+        "winner": null,
+        "pending_moves": {
+          "1": "05"
+        },
+        "player_map": {
+          "a5606ce6": 1
+        },
+        "current_round": {
+          "a5606ce6": "05"
+        },
+        "last_result": null
+      }
+    },
+    "9": {
+      "id": "9",
+      "status": "CLOSED",
+      "created_at": 1741834175.3759818,
+      "updated_at": 1741834240.7460277,
+      "players": [
+        "1f97a079",
+        "dbc57185"
+      ],
+      "game_state": {
+        "board": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "player_turn": 1,
+        "status": "waiting",
+        "winner": null,
+        "pending_moves": {
+          "2": "15"
+        },
+        "player_map": {
+          "1f97a079": 1,
+          "dbc57185": 2
+        },
+        "current_round": {
+          "dbc57185": "15"
+        },
+        "last_result": null
+      }
+    },
+    "10": {
+      "id": "10",
+      "status": "CLOSED",
+      "created_at": 1741834452.7354288,
+      "updated_at": 1741834473.1640131,
+      "players": [
+        "d6ebb0d9",
+        "5d2a9119"
+      ],
+      "game_state": {
+        "board": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "player_turn": 1,
+        "status": "waiting",
+        "winner": null,
+        "pending_moves": {
+          "2": "15"
+        },
+        "player_map": {
+          "d6ebb0d9": 1,
+          "5d2a9119": 2
+        },
+        "current_round": {
+          "5d2a9119": "15"
+        },
+        "last_result": null
+      }
+    },
+    "11": {
+      "id": "11",
+      "status": "CLOSED",
+      "created_at": 1741931535.6718278,
+      "updated_at": 1741931559.7962322,
+      "players": [
+        "0317bfdc",
+        "7b20fee5"
+      ],
+      "game_state": {
+        "board": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "player_turn": 1,
+        "status": "waiting",
+        "winner": null,
+        "pending_moves": {
+          "2": "15"
+        },
+        "player_map": {
+          "0317bfdc": 1,
+          "7b20fee5": 2
+        },
+        "current_round": {
+          "7b20fee5": "15"
+        },
+        "last_result": null
+      }
+    },
+    "12": {
+      "id": "12",
+      "status": "CLOSED",
+      "created_at": 1741931885.5270092,
+      "updated_at": 1741931911.5713055,
+      "players": [
+        "c8d47ebe",
+        "a89852de"
+      ],
+      "game_state": {
+        "board": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "player_turn": 1,
+        "status": "waiting",
+        "winner": null,
+        "pending_moves": {
+          "2": "15"
+        },
+        "player_map": {
+          "c8d47ebe": 1,
+          "a89852de": 2
+        },
+        "current_round": {
+          "a89852de": "15"
+        },
+        "last_result": null
+      }
+    },
+    "13": {
+      "id": "13",
+      "status": "OPEN",
+      "created_at": 1741932109.19059,
+      "updated_at": 1741932123.9188218,
+      "players": [
+        "a216b780"
+      ],
+      "game_state": {
+        "board": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "player_turn": 1,
+        "status": "waiting",
+        "winner": null,
+        "pending_moves": {
+          "1": "05"
+        },
+        "player_map": {
+          "a216b780": 1
+        },
+        "current_round": {
+          "a216b780": "05"
+        },
+        "last_result": null
+      }
+    },
+    "14": {
+      "id": "14",
+      "status": "CLOSED",
+      "created_at": 1742181345.3350496,
+      "updated_at": 1742181368.2838926,
+      "players": [
+        "5d297026",
+        "cd266ddf"
+      ],
+      "game_state": {
+        "board": [
+          null,
+          null,
+          null,
+          null,
+          {
+            "symbol": "paper",
+            "player": 2
+          },
+          null,
+          null,
+          null,
+          null
+        ],
+        "status": "updated",
+        "winner": null,
+        "player_turn": 1,
+        "pending_moves": {},
+        "current_round": {
+          "5d297026": null,
+          "cd266ddf": null
+        },
+        "player_map": {
+          "5d297026": 1,
+          "cd266ddf": 2
+        },
+        "last_result": null
+      }
+    }
+  },
+  "last_session_id": 14,
+  "metadata": {
+    "created_at": 1741830913.9888675,
+    "updated_at": 1742181345.3350646
+  }
+}

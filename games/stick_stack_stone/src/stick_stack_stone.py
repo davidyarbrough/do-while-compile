@@ -7,14 +7,17 @@ import random
 import json
 import sys
 import os
+import uuid
 from typing import Dict, List, Optional, Any, Union
 
 # Add project root to path for imports
-project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 sys.path.insert(0, project_root)
 
 # Import the game interface
 from games.game_interface import GameInterface
+# Import the database module
+from games.stick_stack_stone.src.database import GameDatabase
 
 
 class StickStackStone(GameInterface):
@@ -33,6 +36,11 @@ class StickStackStone(GameInterface):
     def __init__(self):
         """Initialize the game."""
         self.reset_game()
+        # Initialize the game database
+        self.db = GameDatabase()
+        # Store the current session for the player
+        self.current_session = None
+        self.player_id = None
     
     @property
     def name(self) -> str:
@@ -58,6 +66,11 @@ class StickStackStone(GameInterface):
         self.winner = None
         self.players = {}
         self.pending_moves = {}
+        self.current_session = None
+        # We won't use this directly anymore since player IDs in current_round are usernames
+        # The round is now initialized in the database with player IDs as keys
+        self.current_round = {}
+        self.last_result = None
     
     def get_info(self) -> Dict[str, Any]:
         """
@@ -79,10 +92,26 @@ class StickStackStone(GameInterface):
         Start a new game.
         
         Returns:
-            Dict containing initial game state
+            Dict containing initial game state and session options
         """
         self.reset_game()
-        return self.get_state()
+        
+        # Generate a unique player ID if not already set
+        if not self.player_id:
+            self.player_id = str(uuid.uuid4())[:8]
+        
+        # Get open sessions
+        open_sessions = self.db.get_open_sessions()
+        
+        # Return the game menu with options
+        return {
+            "status": "menu",
+            "message": "Welcome to Stick Stack Stone!",
+            "options": {
+                "N": "New Game (Create a new session)",
+                **{f"J{session['id']}": f"Join Session {session['id']}" for session in open_sessions}
+            }
+        }
         
     def start_game(self) -> Dict[str, Any]:
         """Legacy method for backward compatibility"""
@@ -212,26 +241,258 @@ class StickStackStone(GameInterface):
     
     def process_move(self, move: str) -> Dict[str, Any]:
         """
-        Process a player's move.
+        Process a player's move or menu selection.
         
         Args:
-            move: The move as a string (format: "player_id:move_code")
-                 where move_code has tens place for throw, ones for position
+            move: The move as a string which can be:
+                  - A menu option (N for new game, J<session_id> to join)
+                  - A formatted game move (format: "player_id:move_code")
+                  - A STATUS command to view game status
             
         Returns:
             Dict containing updated game state
         """
-        # Parse the move string (format: "player_id:move_code")
-        try:
-            parts = move.split(':') if ':' in move else ["1", move]
-            player_id = int(parts[0])
-            move_code = parts[1]
-            return self._make_move(move_code, player_id)
-        except (ValueError, IndexError):
+        # Check for STATUS command
+        if move.upper() == "STATUS":
+            return self.get_status()
+        
+        # Check if this is a menu selection
+        if move.upper() == "N":
+            # Create a new session
+            session = self.db.create_session(self.player_id)
+            self.current_session = session["id"]
             return {
-                "status": "error",
-                "message": f"Invalid move format: {move}. Expected format 'player_id:move_code'"
+                "status": "waiting",
+                "message": f"Created new game session {session['id']}. Waiting for another player to join.",
+                "session_id": session["id"],
+                "player_number": 1,  # Creator is always player 1
+                "options": {
+                    "STATUS": "Check game status",
+                    "0": "Play Rock (position 1-9)",
+                    "1": "Play Paper (position 1-9)",
+                    "2": "Play Scissors (position 1-9)"
+                }
             }
+        
+        # Check if joining a session
+        if move.upper().startswith("J") and len(move) > 1:
+            session_id = move[1:]
+            result = self.db.join_session(session_id, self.player_id)
+            
+            if "error" in result:
+                return {
+                    "status": "error",
+                    "message": result["error"],
+                    "options": {"N": "New Game"}
+                }
+            
+            self.current_session = session_id
+            
+            # Get player number from the player_map
+            session_state = result["game_state"]
+            player_map = session_state.get("player_map", {})
+            player_number = player_map.get(self.player_id, 2)  # Default to player 2 if not in map
+            
+            # Make sure player_map is properly initialized if it doesn't exist
+            if not player_map:
+                # Create player map, joining player is player 2
+                session_state["player_map"] = {self.player_id: 2}
+                # Creator (first player in list) is player 1
+                if result["players"] and len(result["players"]) > 0:
+                    session_state["player_map"][result["players"][0]] = 1
+            
+            # Initialize the current round for the joining player only if they don't already have an entry
+            # Get the existing current_round to avoid clearing other players' moves
+            current_round = session_state.get("current_round", {})
+            
+            # Make sure the joining player has an entry, but don't clear existing moves
+            if self.player_id not in current_round:
+                current_round[self.player_id] = None
+            
+            # Make sure all players in the session have entries
+            for player in result["players"]:
+                if player not in current_round:
+                    current_round[player] = None
+                    
+            # Update the session state with the properly initialized round
+            session_state["current_round"] = current_round
+            self.db.update_session_state(session_id, session_state)
+            
+            return {
+                "status": "joined",
+                "message": f"Joined session {session_id} as Player {player_number}. Game is starting!",
+                "session_id": session_id,
+                "player_number": player_number,
+                "board": self._get_board_for_client(result["game_state"]["board"]),
+                "options": {
+                    "0": "Play Rock (position 1-9)",
+                    "1": "Play Paper (position 1-9)",
+                    "2": "Play Scissors (position 1-9)"
+                }
+            }
+        
+        # If we have a current session, process the move in that context
+        if self.current_session:
+            # Get the session
+            session = self.db.get_session(self.current_session)
+            
+            if "error" in session:
+                # Session not found, reset and return to menu
+                self.reset_game()
+                return {
+                    "status": "error",
+                    "message": session["error"],
+                    "options": {"N": "New Game"}
+                }
+            
+            # Find player number in the session
+            try:
+                player_number = session["players"].index(self.player_id) + 1
+            except ValueError:
+                return {
+                    "status": "error",
+                    "message": "You are not a player in this session",
+                    "options": {"N": "New Game"}
+                }
+            
+            # Update local game state from session
+            self._update_from_session(session)
+            
+            # Process the move
+            try:
+                # For compatibility, support both formats
+                if ':' in move:
+                    parts = move.split(':')
+                    player_id = int(parts[0])
+                    move_code = parts[1]
+                else:
+                    player_id = player_number
+                    move_code = move
+                
+                # Process the move
+                result = self._make_move(move_code, player_id)
+                
+                # MAJOR CHANGE: Instead of getting the session and then updating it,
+                # we'll make a more targeted update directly using a simplified approach
+                print(f"Processing move {move_code} for player {self.player_id} in session {self.current_session}")
+                
+                # CRITICAL: First, we'll make a direct call to the database to update just this player's move
+                # without touching any other player's moves
+                success = self.db.add_player_move(self.current_session, self.player_id, move_code)
+                
+                if success:
+                    # Now get the fresh session AFTER we've added our move
+                    session = self.db.get_session(self.current_session)
+                    
+                    if "error" not in session:
+                        # Update our local state to reflect the latest session data
+                        self._update_from_session(session)
+                        
+                        # Get the player_map and current round state for logging
+                        game_state = session["game_state"]
+                        player_map = game_state.get("player_map", {})
+                        current_round = game_state.get("current_round", {})
+                    
+                    # Debug log
+                    print(f"Player {self.player_id} (player {player_id}) move: {move_code}")
+                    print(f"Current round state: {game_state['current_round']}")
+                    
+                    # Check if both players have submitted moves
+                    print(f"Player map: {player_map}")
+                    print(f"Number of players who have submitted moves: {len(current_round)}")
+                    print(f"Players in current round: {list(current_round.keys())}")
+                    print(f"Players in session: {session['players']}")
+                    
+                    # Check that all players have submitted moves
+                    # This is a critical loop that checks if all players listed in the session
+                    # have submitted a move that's recorded in the current_round and their move is not null
+                    all_players_moved = len(session['players']) > 0  # Only proceed if we have players
+                    for username in session['players']:
+                        if username not in current_round or current_round[username] is None:
+                            all_players_moved = False
+                            print(f"Waiting for player {username} to submit a move")
+                    
+                    # Only proceed if all players have moved AND there are multiple players
+                    # (to prevent solo games from processing)  
+                    if all_players_moved and len(current_round) >= 2:
+                        print("Both players have submitted moves, processing round...")
+                        
+                        # Map player usernames back to player numbers
+                        moves_by_number = {}
+                        for username, move in game_state["current_round"].items():
+                            player_number = player_map.get(username)
+                            print(f"Player {username} is number {player_number} with move {move}")
+                            if player_number:
+                                moves_by_number[str(player_number)] = move
+                        
+                        print(f"Moves by number: {moves_by_number}")
+                        
+                        # Extract moves from the mapped moves
+                        move1 = moves_by_number.get("1")
+                        move2 = moves_by_number.get("2")
+                        print(f"Processing game with moves: Player 1: {move1}, Player 2: {move2}")
+                        
+                        # Process the round
+                        round_result = self._process_round(move1, move2)
+                        print(f"Round result: {round_result}")
+                        
+                        # Check for win or draw
+                        self._check_game_end()
+                        
+                        # CRITICAL: Create a completely new game state dictionary to avoid reference issues
+                        # This ensures we don't accidentally retain any references to the old data
+                        
+                        # Initialize new_current_round with null values for all players
+                        new_current_round = {}
+                        for player_username in session['players']:
+                            new_current_round[player_username] = None
+                            
+                        new_game_state = {
+                            "board": self.board,  # Use the updated board from the round processing
+                            "status": self.status,
+                            "winner": self.winner,
+                            "player_turn": game_state.get("player_turn", 1),
+                            "pending_moves": {},  # Clear pending moves
+                            "current_round": new_current_round,  # Initialize with null values for all players
+                            "player_map": game_state.get("player_map", {}),  # Keep player mapping
+                            "last_result": round_result  # Store the round result
+                        }
+                        
+                        # Print a clear message about what we're doing
+                        print(f"ROUND PROCESSED - Resetting current_round to empty and updating game state")
+                        print(f"Board after processing: {self.board}")
+                        print(f"Game status: {self.status}")
+                        
+                        # Update the session with the completely fresh game state
+                        self.db.update_session_state(self.current_session, new_game_state)
+                        
+                        # Update our result to include the round outcome
+                        result = {
+                            "status": self.status,
+                            "message": f"Round complete! {round_result['message']}",
+                            "board": self._get_board_for_client(self.board),
+                            "round_result": round_result,
+                            "options": {
+                                "0": "Play Rock (position 1-9)",
+                                "1": "Play Paper (position 1-9)",
+                                "2": "Play Scissors (position 1-9)"
+                            }
+                        }
+                    else:
+                        # Still waiting for the other player to move
+                        # Update the session with the current player's move
+                        print(f"Updating session with player {player_id}'s move, waiting for other player")
+                        self.db.update_session_state(self.current_session, game_state)
+                
+                return result
+            except (ValueError, IndexError):
+                return {
+                    "status": "error",
+                    "message": f"Invalid move format: {move}. Expected format: throw (0-2) + position (1-9)"
+                }
+        
+        # No current session, return to menu
+        return self.start()
     
     def make_move(self, move: str, player_id: int) -> Dict[str, Any]:
         """Legacy method for backward compatibility"""
@@ -255,12 +516,49 @@ class StickStackStone(GameInterface):
                 "message": f"Invalid player ID: {player_id}. Must be 1 or 2."
             }
             
+        # Get the other player's ID for messaging
+        if self.current_session:
+            session = self.db.get_session(self.current_session)
+            if "error" not in session:
+                player_map = session["game_state"].get("player_map", {})
+                other_player = None
+                for username, num in player_map.items():
+                    if num == 3 - player_id:  # The other player's number
+                        other_player = username
+                        break
+            
         # Check if game is already over
         if self.status in ["won", "lost", "draw"]:
             return {
                 "status": "error",
                 "message": f"Game already ended with status: {self.status}"
             }
+            
+        # Check if we have a last_result, indicating a round just completed
+        # The client might be behind and needs to be informed of the result
+        if self.last_result:
+            print(f"Client for player {player_id} needs to see the last round result")
+            result = {
+                "status": "round_complete",
+                "message": f"Round complete! {self.last_result['message']}",
+                "board": self._get_board_for_client(),
+                "round_result": self.last_result,
+                "options": {
+                    "0": "Play Rock (position 1-9)",
+                    "1": "Play Paper (position 1-9)",
+                    "2": "Play Scissors (position 1-9)"
+                }
+            }
+            # Clear the last_result so we don't keep sending it
+            self.last_result = None
+            # Update the session to clear the last_result for all clients
+            if self.current_session:
+                session = self.db.get_session(self.current_session)
+                if "error" not in session:
+                    game_state = session["game_state"]
+                    game_state["last_result"] = None
+                    self.db.update_session_state(self.current_session, game_state)
+            return result
             
         # Validate move format
         if not self._is_valid_move(move):
@@ -287,36 +585,29 @@ class StickStackStone(GameInterface):
         # Store the valid move
         self.pending_moves[str(player_id)] = move
         
-        # Check if both players have submitted moves
-        if len(self.pending_moves) == 2:
-            # Process both moves
-            self._process_moves()
-            
-            # Check for win or draw
-            self._check_game_end()
-            
-            # Return the updated state
-            return {
-                "status": self.status,
-                "message": self._get_status_message(),
-                "board": self._get_board_for_client()
-            }
-        else:
-            # Waiting for other player
-            return {
-                "status": "waiting",
-                "message": f"Move received. Waiting for player {3 - player_id}.",
-                "board": self._get_board_for_client()
-            }
-    
-    def _process_moves(self):
-        """Process both players' moves."""
-        # Get moves for both players
-        move1 = self.pending_moves.get("1")
-        move2 = self.pending_moves.get("2")
+        # Note: We no longer process moves here. That's handled in the process_move method
+        # to avoid race conditions with the database and session state
         
+        # Return the waiting state with options to help clients know they can continue playing
+        wait_message = f"Move received. Waiting for player {3 - player_id}."
+        if other_player:
+            wait_message = f"Move received. Waiting for {other_player} to make a move."
+            
+        return {
+            "status": "waiting",
+            "message": wait_message,
+            "board": self._get_board_for_client(),
+            "options": {
+                "0": "Play Rock (position 1-9)", 
+                "1": "Play Paper (position 1-9)",
+                "2": "Play Scissors (position 1-9)"
+            }
+        }
+    
+    def _process_round(self, move1, move2):
+        """Process a round with both players' moves and return the result."""
         if not move1 or not move2:
-            return  # Shouldn't happen, but just in case
+            return {"status": "error", "message": "Missing moves"}
             
         # Parse moves
         throw1 = int(move1[0])
@@ -325,7 +616,15 @@ class StickStackStone(GameInterface):
         throw2 = int(move2[0])
         pos2 = int(move2[1]) - 1  # Convert to 0-indexed
         
-        # Clear pending moves before processing to avoid duplication issues
+        # Start with an empty result that we'll populate
+        result = {
+            "player1_move": {"throw": self._get_throw_name(throw1), "position": pos1 + 1},
+            "player2_move": {"throw": self._get_throw_name(throw2), "position": pos2 + 1},
+            "status": "processed",
+            "message": ""
+        }
+        
+        # Clear any existing pending moves
         self.pending_moves = {}
         self.status = "updated"
         
@@ -372,25 +671,30 @@ class StickStackStone(GameInterface):
             if self.board[pos1] is None:
                 if throw1 == throw2:
                     # Draw, neither player's symbol is placed
-                    pass
+                    result["message"] = f"Both players chose position {pos1+1} with {self._get_throw_name(throw1)}. It's a draw, no symbol placed."
+                    result["contest_winner"] = 0
                 elif self._throw_beats(throw1, throw2):
                     # Player 1's throw beats player 2's
                     self.board[pos1] = {
                         "symbol": self._get_throw_name(throw1),
                         "player": 1
                     }
+                    result["message"] = f"Both players chose position {pos1+1}. Player 1's {self._get_throw_name(throw1)} beats Player 2's {self._get_throw_name(throw2)}!"
+                    result["contest_winner"] = 1
                 else:
                     # Player 2's throw beats player 1's
                     self.board[pos1] = {
                         "symbol": self._get_throw_name(throw2),
                         "player": 2
                     }
+                    result["message"] = f"Both players chose position {pos1+1}. Player 2's {self._get_throw_name(throw2)} beats Player 1's {self._get_throw_name(throw1)}!"
+                    result["contest_winner"] = 2
             else:
                 # Square already has a symbol
                 existing_symbol = self.board[pos1]["symbol"]
+                existing_player = self.board[pos1]["player"]
                 existing_symbol_value = self._get_throw_value(existing_symbol)
                 
-                # The fix for test_both_players_existing_square:
                 # Process sequentially as specified in the test
                 # First player 1 attempts to place their symbol
                 player1_succeeded = False
@@ -401,13 +705,43 @@ class StickStackStone(GameInterface):
                     }
                     player1_succeeded = True
                     existing_symbol_value = throw1  # Update for player 2's attempt
+                    result["player1_result"] = {
+                        "placed": True,
+                        "message": f"Player 1's {self._get_throw_name(throw1)} beat Player {existing_player}'s {existing_symbol} at position {pos1+1}"
+                    }
+                else:
+                    result["player1_result"] = {
+                        "placed": False,
+                        "message": f"Player 1's {self._get_throw_name(throw1)} did not beat {existing_symbol} at position {pos1+1}"
+                    }
                 
                 # Then player 2 attempts to place their symbol
                 if self._throw_beats(throw2, existing_symbol_value):
+                    final_player = 1 if player1_succeeded else existing_player
+                    final_symbol = self._get_throw_name(throw1) if player1_succeeded else existing_symbol
+                    
                     self.board[pos1] = {
                         "symbol": self._get_throw_name(throw2),
                         "player": 2
                     }
+                    result["player2_result"] = {
+                        "placed": True,
+                        "message": f"Player 2's {self._get_throw_name(throw2)} beat Player {final_player}'s {final_symbol} at position {pos1+1}"
+                    }
+                else:
+                    result["player2_result"] = {
+                        "placed": False,
+                        "message": f"Player 2's {self._get_throw_name(throw2)} did not beat the current symbol at position {pos1+1}"
+                    }
+                
+                # Construct result message for same square with existing symbol
+                messages = []
+                if "player1_result" in result:
+                    messages.append(result["player1_result"]["message"])
+                if "player2_result" in result:
+                    messages.append(result["player2_result"]["message"])
+                if messages:
+                    result["message"] = ". ".join(messages)
         
         # Check for game end conditions immediately after processing moves
         self._check_game_end()
@@ -473,14 +807,31 @@ class StickStackStone(GameInterface):
         else:
             return "Game in progress."
     
-    def _get_board_for_client(self) -> List[Optional[Dict[str, Any]]]:
+    def _get_board_for_client(self, board=None) -> List[Optional[Dict[str, Any]]]:
         """
         Convert the internal board to client format.
         
+        Args:
+            board: Optional board to convert (defaults to self.board)
+            
         Returns:
             Board representation for the client
         """
-        return self.board
+        # If no board provided, use the internal board
+        if board is None:
+            board = self.board
+            
+        # Return a deep copy of the board to prevent modification by client
+        board_copy = []
+        for cell in board:
+            if cell is None:
+                board_copy.append(None)
+            else:
+                board_copy.append({
+                    "symbol": cell["symbol"],
+                    "player": cell["player"]
+                })
+        return board_copy
     
     def get_state(self, player_id: Optional[int] = None) -> Dict[str, Any]:
         """
@@ -492,23 +843,115 @@ class StickStackStone(GameInterface):
         Returns:
             Dict containing the current game state
         """
+        # If we have a current session, get the game state from there
+        if self.current_session:
+            session = self.db.get_session(self.current_session)
+            if "error" not in session:
+                # Update our local state from the session
+                self._update_from_session(session)
+                
+                # Find player number in the session
+                player_map = session["game_state"].get("player_map", {})
+                player_number = player_map.get(self.player_id)
+                player_id = player_number  # Set player_id to player_number from player_map
+                print(f"Player {self.player_id} is player number {player_number}")
+        
         state = {
             "status": self.status,
             "message": self._get_status_message(),
-            "board": self._get_board_for_client(),
-            "player_turn": self.player_turn,
-            "players": self.players,
-            "pendingMoves": self.pending_moves
+            "board": self._get_board_for_client(self.board),
+            "player_turn": self.player_turn
         }
         
         if self.winner:
             state["winner"] = self.winner
             
-        # Add player-specific information if requested
+        # Add player-specific information if applicable
         if player_id in [1, 2]:
-            state["your_pending_move"] = self.pending_moves.get(str(player_id))
+            state["player"] = player_id
+            state["your_turn"] = (self.status == "waiting" and 
+                               (len(self.pending_moves) == 0 or str(player_id) not in self.pending_moves))
             
+            # Add available options based on game state
+            if self.status in ["won", "draw"]:
+                state["options"] = {
+                    "R": "Restart Game",
+                    "Q": "Quit",
+                    "STATUS": "Check game status"
+                }
+            elif state["your_turn"]:
+                state["options"] = {
+                    "0": "Play Rock (position 1-9)",
+                    "1": "Play Paper (position 1-9)",
+                    "2": "Play Scissors (position 1-9)",
+                    "STATUS": "Check game status"
+                }
+            else:
+                state["options"] = {
+                    "STATUS": "Check game status"
+                }
+                
         return state
+        
+    def _update_from_session(self, session):
+        """Update local game state from a session"""
+        # Update game state from session
+        game_state = session["game_state"]
+        self.board = game_state["board"]
+        self.player_turn = game_state["player_turn"]
+        self.status = game_state["status"]
+        self.winner = game_state["winner"]
+        self.pending_moves = game_state.get("pending_moves", {})
+        
+        # Handle the player mapping between usernames and player numbers
+        self.player_map = game_state.get("player_map", {})
+        
+        # Get the current round state (now username-based rather than numeric IDs)
+        self.current_round = game_state.get("current_round", {})
+        
+        # For backward compatibility with old sessions
+        if not isinstance(self.current_round, dict):
+            self.current_round = {}
+            
+        self.last_result = game_state.get("last_result", None)
+    
+    def get_status(self) -> Dict[str, Any]:
+        """
+        Get detailed status information about the game.
+        
+        Returns:
+            Dict with status information
+        """
+        status = {
+            "name": self.name,
+            "description": self.description,
+            "active_sessions": len(self.db.get_all_sessions()),
+            "open_sessions": len(self.db.get_open_sessions())
+        }
+        
+        # Include details of the current session if available
+        if self.current_session:
+            session = self.db.get_session(self.current_session)
+            if "error" not in session:
+                status["current_session"] = {
+                    "id": session["id"],
+                    "status": session["status"],
+                    "players": session["players"],
+                    "created_at": session["created_at"],
+                    "updated_at": session["updated_at"],
+                    "game_state": {
+                        "status": session["game_state"]["status"],
+                        "player_turn": session["game_state"]["player_turn"],
+                        "pending_moves": session["game_state"]["pending_moves"]
+                    }
+                }
+        
+        return {
+            "status": "info",
+            "message": "Game status information",
+            "game_status": status,
+            "options": {"N": "New Game"}
+        }
 
 
 # Create a bot class for automated play
@@ -802,49 +1245,86 @@ if __name__ == "__main__":
     # Create game instance
     game = StickStackStone()
     
-    # Start the game
-    print("Starting Stick-Stack-Stone game...")
-    state = game.start()
+    # Simple CLI to play the game
+    print("Stick-Stack-Stone Game")
+    print("=====================")
+    print("Each turn, both players select a throw and position.")
+    print("Throws: 0=Rock, 1=Paper, 2=Scissors")
+    print("Positions: 1-9 (left to right, top to bottom on a 3x3 grid)")
+    print("\nExample move: 01 (Rock at position 1)\n")
+    print("Special commands:")
+    print("  N - Start a new game")
+    print("  J<id> - Join session with ID")
+    print("  STATUS - Show game status")
     
-    # Create a bot opponent
-    bot = StickStackStoneBot(player_id=2, difficulty="medium")
+    # Start the game
+    state = game.start()
+    print(f"\nStatus: {state['status']}")
+    print(f"Message: {state['message']}")
+    print("\nAvailable options:")
+    for key, value in state.get("options", {}).items():
+        print(f"  {key} - {value}")
     
     # Game loop
-    while state["status"] not in ["won", "lost", "draw"]:
-        # Print the board
-        print("\nCurrent board:")
-        for i in range(3):
-            row = []
-            for j in range(3):
-                cell = state["board"][i*3 + j]
-                if cell is None:
-                    row.append(" ")
-                else:
-                    symbol_short = cell["symbol"][0].upper()
-                    player_marker = "1" if cell["player"] == 1 else "2"
-                    row.append(f"{symbol_short}{player_marker}")
-            print(" | ".join(row))
-            if i < 2:
-                print("-" * 9)
-        
-        # Player 1's turn (human)
-        print("\nYour turn! Enter a two-digit move:")
-        print("First digit: 0=Rock, 1=Paper, 2=Scissors")
-        print("Second digit: Position (1-9) on the board")
-        print("Example: 05 for Rock at position 5 (center)")
-        
-        # Get player move
-        while True:
-            player_move = input("> ")
-            if len(player_move) == 2 and player_move.isdigit():
-                break
-            print("Invalid move format. Please try again.")
-        
-        # Make the move
-        state = game.make_move(player_move, 1)
-        
-        # Check if game is over or waiting for other player
-        if state["status"] in ["won", "lost", "draw"]:
+    while True:
+        try:
+            # Get user input
+            user_input = input("\nEnter command or move: ").strip()
+            
+            # Process the input
+            state = game.process_move(user_input)
+            
+            # Display the result
+            print(f"\nStatus: {state['status']}")
+            print(f"Message: {state['message']}")
+            
+            # Display the board if available
+            if "board" in state:
+                print("\nCurrent Board:")
+                print("-------------")
+                board = state["board"]
+                for i in range(0, 9, 3):
+                    row = []
+                    for j in range(3):
+                        cell = board[i + j]
+                        if cell is None:
+                            row.append(f"{i+j+1}")
+                        else:
+                            symbol_map = {"rock": "R", "paper": "P", "scissors": "S"}
+                            player_symbol = symbol_map[cell["symbol"]]
+                            row.append(f"{player_symbol}{cell['player']}")
+                    print(" | ".join(row))
+                    if i < 6:
+                        print("-----------")
+            
+            # Display available options
+            if "options" in state and state["options"]:
+                print("\nAvailable options:")
+                for key, value in state["options"].items():
+                    print(f"  {key} - {value}")
+            
+            # Check for game status info
+            if state["status"] == "info" and "game_status" in state:
+                status = state["game_status"]
+                print("\nGame Status Information:")
+                print(f"  Name: {status['name']}")
+                print(f"  Description: {status['description']}")
+                print(f"  Active Sessions: {status['active_sessions']}")
+                print(f"  Open Sessions: {status['open_sessions']}")
+                
+                if "current_session" in status:
+                    session = status["current_session"]
+                    print("\nCurrent Session:")
+                    print(f"  ID: {session['id']}")
+                    print(f"  Status: {session['status']}")
+                    print(f"  Players: {', '.join(session['players'])}")
+                    print(f"  Game Status: {session['game_state']['status']}")
+                    print(f"  Player Turn: {session['game_state']['player_turn']}")
+                    pending = len(session['game_state']['pending_moves'])
+                    print(f"  Pending Moves: {pending}")
+            
+        except KeyboardInterrupt:
+            print("\nGame terminated.")
             break
         
         print(f"\n{state['message']}")
